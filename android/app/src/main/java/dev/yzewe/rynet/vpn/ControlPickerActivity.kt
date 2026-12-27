@@ -2,23 +2,45 @@
 
 package dev.yzewe.rynet.vpn
 
+import android.graphics.ColorDrawable
+import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,11 +51,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Diag
@@ -46,13 +78,18 @@ import dev.yzewe.rynet.data.Subs
 import dev.yzewe.rynet.data.ThemeMode
 import dev.yzewe.rynet.data.Usage
 import dev.yzewe.rynet.data.VpnState
-import dev.yzewe.rynet.ui.AppSheet
+import dev.yzewe.rynet.data.pinnedBy
 import dev.yzewe.rynet.ui.Glyph
 import dev.yzewe.rynet.ui.PillButton
 import dev.yzewe.rynet.ui.RynetTheme
 import dev.yzewe.rynet.ui.ServerTile
+import dev.yzewe.rynet.ui.Springs
+import dev.yzewe.rynet.ui.enter
+import dev.yzewe.rynet.ui.inner
+import dev.yzewe.rynet.ui.rememberEnterStart
 import dev.yzewe.rynet.ui.sheetFooter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class ControlPickerActivity : ComponentActivity() {
@@ -67,8 +104,13 @@ class ControlPickerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.setFormat(PixelFormat.TRANSLUCENT)
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        }
         if (savedInstanceState != null) {
             val sub = savedInstanceState.getString(KEY_SUB)
             val profile = savedInstanceState.getString(KEY_PROFILE)
@@ -101,6 +143,17 @@ class ControlPickerActivity : ComponentActivity() {
                     onDisconnect = { RynetService.disconnect(this, "remote") }
                 ) { finishPick() }
             }
+        }
+    }
+
+    override fun finish() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
+        super.finish()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
     }
 
@@ -159,90 +212,195 @@ private fun ControlPicker(
     var selected by remember { mutableStateOf(Subs.active(app)) }
     var groups by remember { mutableStateOf<List<PickerGroup>?>(null) }
     var close by remember { mutableLongStateOf(0L) }
+    var closing by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
+    val slide = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+
+    fun dismiss() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            slide.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+            onDismiss()
+        }
+    }
 
     LaunchedEffect(Unit) {
+        scope.launch { slide.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) }
         RynetService.settle(app)
         vpn = VpnState.load(app)
         selected = Subs.active(app)
         groups = withContext(Dispatchers.IO) {
             Subs.list(app).mapNotNull { sub ->
-                val profiles = Subs.profiles(app, sub.id).filter { it.usable }
-                if (profiles.isEmpty()) null else PickerGroup(sub, profiles, Pings.forSub(app, sub.id))
+                val all = Subs.profiles(app, sub.id)
+                val usable = all.filter { it.usable }
+                val pinned = all.pinnedBy(settings.pinned(sub.id)).filter { it.usable }
+                val ordered = (pinned + usable).distinctBy { it.remarks }
+                if (ordered.isEmpty()) null else PickerGroup(sub, ordered, Pings.forSub(app, sub.id))
             }
         }
     }
+    LaunchedEffect(close) { if (close > 0L) dismiss() }
+    BackHandler(enabled = !closing) { dismiss() }
 
-    AppSheet(
-        title = stringResource(R.string.servers_title),
-        onDismiss = onDismiss,
-        dismissRequestId = close,
-        topDivider = list.canScrollBackward,
-        bottomDivider = list.canScrollForward || vpn.status.active,
-        footer = {
-            if (vpn.status.active) {
-                Row(Modifier.sheetFooter()) {
-                    PillButton(
-                        stringResource(R.string.disconnect),
-                        onClick = {
-                            onDisconnect()
-                            close++
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        accent = false,
-                        container = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        leading = { Icon(Glyph.Power, null, modifier = Modifier.size(20.dp)) }
-                    )
-                }
-            }
-        }
-    ) {
-        val loaded = groups
-        when {
-            loaded == null -> Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                LoadingIndicator(Modifier.size(44.dp))
-            }
+    val c = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val windowH = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val cap = if (windowH > 0.dp) minOf(824.dp, windowH - statusTop - 56.dp) else 824.dp
+    val shiftPx = with(density) { (windowH + 32.dp).toPx() }
+    val shape = MaterialTheme.shapes.extraLarge.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0))
+    val sheetBg = c.surfaceContainerLow
+    val p = slide.value.coerceIn(0f, 1f)
+    val topAlpha by animateFloatAsState(if (list.canScrollBackward) 1f else 0f, tween(160), label = "top")
+    val bottomAlpha by animateFloatAsState(if (list.canScrollForward || vpn.status.active) 1f else 0f, tween(160), label = "bottom")
 
-            loaded.isEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.32f * p))
+                .pointerInput(Unit) { detectTapGestures { dismiss() } }
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer { translationY = (1f - p) * shiftPx }
+                .clip(shape)
+                .background(sheetBg)
+                .heightIn(max = cap)
+                .navigationBarsPadding()
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.width(32.dp).height(4.dp).background(c.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    stringResource(R.string.control_no_servers),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge
+                    stringResource(R.string.servers_title),
+                    color = c.onSurface,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-
-            else -> LazyColumn(
-                state = list,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            PickerDivider(topAlpha)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .clipToBounds()
             ) {
-                loaded.forEach { group ->
-                    item(key = "header:" + group.sub.id) {
+                val loaded = groups
+                when {
+                    loaded == null -> Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                        LoadingIndicator(Modifier.size(44.dp))
+                    }
+
+                    loaded.isEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            group.sub.title,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp)
+                            stringResource(R.string.control_no_servers),
+                            color = c.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge
                         )
                     }
-                    items(group.profiles, key = { group.sub.id + "\u001f" + it.remarks }) { p ->
-                        ServerTile(
-                            p = p,
-                            ping = group.pings.results[p.remarks],
-                            error = group.pings.errors[p.remarks],
-                            selected = selected?.let { s -> s.sub == group.sub.id && (s.profile == p.remarks || Profile.parentOf(s.profile) == p.remarks) } == true,
-                            wide = true,
-                            info = settings.serverInfo,
-                            modifier = Modifier,
-                            waiting = group.pings.waiting(p.remarks)
-                        ) {
-                            onPick(Selection(group.sub.id, p.remarks))
-                            close++
-                        }
+
+                    else -> PickerServers(
+                        groups = loaded,
+                        selected = selected,
+                        settings = settings,
+                        list = list
+                    ) { sel ->
+                        onPick(sel)
+                        close++
+                    }
+                }
+            }
+            PickerDivider(bottomAlpha)
+            Box(Modifier.fillMaxWidth()) {
+                if (vpn.status.active) {
+                    Row(Modifier.sheetFooter()) {
+                        PillButton(
+                            stringResource(R.string.disconnect),
+                            onClick = {
+                                onDisconnect()
+                                close++
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            accent = false,
+                            container = c.errorContainer,
+                            contentColor = c.onErrorContainer,
+                            leading = { Icon(Glyph.Power, null, modifier = Modifier.size(20.dp)) }
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PickerServers(
+    groups: List<PickerGroup>,
+    selected: Selection?,
+    settings: Settings,
+    list: LazyListState,
+    onPick: (Selection) -> Unit
+) {
+    val placement = remember { Springs.spatial<IntOffset>() }
+    val since = rememberEnterStart()
+    LazyColumn(
+        state = list,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        var row = 0
+        groups.forEach { group ->
+            item(key = "header:" + group.sub.id) {
+                Text(
+                    group.sub.title,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp)
+                )
+            }
+            val base = row
+            row += group.profiles.size
+            itemsIndexed(group.profiles, key = { _, p -> group.sub.id + "\u001f" + p.remarks }) { j, p ->
+                ServerTile(
+                    p = p,
+                    ping = group.pings.results[p.remarks],
+                    error = group.pings.errors[p.remarks],
+                    selected = selected?.let { s ->
+                        s.sub == group.sub.id && (s.profile == p.remarks || Profile.parentOf(s.profile) == p.remarks)
+                    } == true,
+                    wide = true,
+                    info = settings.serverInfo,
+                    modifier = Modifier.animateItem(placementSpec = placement).enter(base + j, since),
+                    waiting = group.pings.waiting(p.remarks)
+                ) {
+                    onPick(Selection(group.sub.id, p.remarks))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerDivider(alpha: Float) {
+    Box(Modifier.fillMaxWidth().height(1.dp).graphicsLayer { this.alpha = alpha }, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .graphicsLayer {
+                    scaleX = 0.94f + 0.06f * alpha
+                    scaleY = 20f - 19f * alpha
+                }
+                .background(MaterialTheme.colorScheme.inner, RoundedCornerShape(20.dp * (1f - alpha)))
+        )
     }
 }
