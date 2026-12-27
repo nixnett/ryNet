@@ -7,4 +7,5 @@
     <string name="status_error">Не удалось подключиться</string>
     <string name="disconnect">Отключить</string>
     <string name="widget_description">Включить или выключить одним касанием</string>
+    <string name="control_no_servers">Нет серверов</string>
 </resources>

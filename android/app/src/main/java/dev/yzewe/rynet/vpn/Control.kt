@@ -36,9 +36,7 @@ object Control {
 
     private fun extra(i: Intent, key: String): String? = (i.getStringExtra(key) ?: i.data?.getQueryParameter(key))?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun run(ctx: Context, i: Intent, own: Boolean = false): Result {
-        val action = action(i) ?: return Result.Done
-        if (!own && !Settings.load(ctx).remoteControl) return Result.Disabled
+    fun applyMode(ctx: Context, i: Intent) {
         when (extra(i, EXTRA_MODE)?.lowercase()) {
             "proxy", "tun", "vpn" -> {
                 val st = Settings.load(ctx)
@@ -46,6 +44,12 @@ object Control {
                 if (st.proxyMode != want) Settings.change(ctx, st, st.copy(proxyMode = want))
             }
         }
+    }
+
+    fun run(ctx: Context, i: Intent, own: Boolean = false): Result {
+        val action = action(i) ?: return Result.Done
+        if (!own && !Settings.load(ctx).remoteControl) return Result.Disabled
+        applyMode(ctx, i)
         RynetService.settle(ctx)
         val on = VpnState.load(ctx).status.active
         if (action == DISCONNECT || action == TOGGLE && on) {
@@ -84,6 +88,12 @@ open class ControlActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
+        val link = intent
+        if (!own && link.action == Intent.ACTION_VIEW && link.data?.scheme == "rynet" && link.data?.host == "toggle") {
+            startActivity(Intent(this, ControlPickerActivity::class.java).setData(link.data).putExtras(link))
+            finish()
+            return
+        }
         val r = runCatching { Control.run(this, intent, own) }.getOrDefault(Control.Result.NeedsApp)
         if (r == Control.Result.NeedsApp) startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()

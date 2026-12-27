@@ -250,6 +250,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="rynet" android:host="connect" />
                 <data android:scheme="rynet" android:host="disconnect" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".vpn.ControlPickerActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Rynet.Overlay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="rynet" android:host="toggle" />
             </intent-filter>
         </activity>

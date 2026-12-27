@@ -7,4 +7,5 @@
     <string name="status_error">Could not connect</string>
     <string name="disconnect">Disconnect</string>
     <string name="widget_description">Turn on or off with one tap</string>
+    <string name="control_no_servers">No servers</string>
 </resources>
