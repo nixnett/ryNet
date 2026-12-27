@@ -77,6 +77,8 @@
     <string name="seed_orange">Orange</string>
     <string name="seed_green">Green</string>
     <string name="seed_custom">Custom color</string>
+    <string name="seed_color">Colored</string>
+    <string name="seed_mono">Black &amp; white</string>
     <string name="seed_done">Done</string>
     <string name="seed_hue">Hue</string>
     <string name="speed_clear_title">Clear history?</string>

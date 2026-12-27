@@ -50,7 +50,8 @@ fun ComponentActivity.AppFrame(settings: Settings, content: @Composable () -> Un
         },
         settings.theme == ThemeMode.Amoled,
         settings.wallpaperColors,
-        settings.seedColor
+        settings.seedColor,
+        settings.monochrome
     )
     var applied by remember { mutableStateOf(wanted) }
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -85,7 +86,7 @@ fun ComponentActivity.AppFrame(settings: Settings, content: @Composable () -> Un
     }
     UiDebug.enabled = settings.uiDebug
     if (settings.uiDebug) ScreenReport()
-    RynetTheme(dynamic = applied.dynamic, dark = dark, amoled = applied.amoled, seed = applied.seed, animate = shot == null) {
+    RynetTheme(dynamic = applied.dynamic, dark = dark, amoled = applied.amoled, seed = applied.seed, monochrome = applied.mono, animate = shot == null) {
         val snackbars = remember { Snackbars() }
         val tv = remember { isTv(this) }
         CompositionLocalProvider(
@@ -114,7 +115,7 @@ fun ComponentActivity.AppFrame(settings: Settings, content: @Composable () -> Un
     }
 }
 
-private data class ThemeLook(val dark: Boolean, val amoled: Boolean, val dynamic: Boolean, val seed: Int)
+private data class ThemeLook(val dark: Boolean, val amoled: Boolean, val dynamic: Boolean, val seed: Int, val mono: Boolean)
 
 private suspend fun android.view.Window.snapshot(): android.graphics.Bitmap? {
     if (android.os.Build.VERSION.SDK_INT < 26) return null

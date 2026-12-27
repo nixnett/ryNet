@@ -77,6 +77,8 @@
     <string name="seed_orange">Оранжевый</string>
     <string name="seed_green">Зелёный</string>
     <string name="seed_custom">Свой цвет</string>
+    <string name="seed_color">Цветная</string>
+    <string name="seed_mono">Чёрно-белая</string>
     <string name="seed_done">Готово</string>
     <string name="seed_hue">Оттенок</string>
     <string name="speed_clear_title">Очистить историю?</string>

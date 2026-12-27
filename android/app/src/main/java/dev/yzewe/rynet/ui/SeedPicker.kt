@@ -77,9 +77,12 @@ internal fun SeedSwatches(settings: Settings, onChange: (Settings) -> Unit) {
     val presets = remember(dark) {
         PRESETS.map { (seed, _) -> if (seed == 0) Triple(brand.primary, brand.secondaryContainer, brand.tertiaryContainer) else Seed.swatch(seed, dark) }
     }
-    val preset = PRESETS.any { it.first == settings.seedColor }
-    val custom = settings.seedColor.takeIf { !preset }
+    val mono = settings.monochrome
+    val preset = !mono && PRESETS.any { it.first == settings.seedColor }
+    val custom = settings.seedColor.takeIf { !mono && !preset }
     val customColors = remember(custom, dark) { custom?.let { Seed.swatch(it, dark) } }
+    val monoColors = remember(dark) { Seed.monoSwatch(dark) }
+    val customSelected = mono || custom != null
     val scroll = rememberScrollState()
     val step = with(LocalDensity.current) { 66.dp.roundToPx() }
     LaunchedEffect(Unit) {
@@ -95,11 +98,11 @@ internal fun SeedSwatches(settings: Settings, onChange: (Settings) -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         PRESETS.forEachIndexed { i, (seed, name) ->
-            Swatch(presets[i], settings.seedColor == seed, stringResource(name)) {
-                onChange(settings.copy(wallpaperColors = false, seedColor = seed))
+            Swatch(presets[i], !mono && settings.seedColor == seed, stringResource(name)) {
+                onChange(settings.copy(wallpaperColors = false, seedColor = seed, monochrome = false))
             }
         }
-        Swatch(customColors, custom != null, stringResource(R.string.seed_custom), badge = if (custom != null) Glyph.Edit else Glyph.Palette) {
+        Swatch(if (mono) monoColors else customColors, customSelected, stringResource(R.string.seed_custom), badge = if (customSelected) Glyph.Edit else Glyph.Palette) {
             picking = true
         }
     }
@@ -107,9 +110,13 @@ internal fun SeedSwatches(settings: Settings, onChange: (Settings) -> Unit) {
         val start = if (settings.seedColor != 0) {
             Seed.hue(settings.seedColor)
         } else {
-            Seed.hue(android.graphics.Color.argb(255, (c.primary.red * 255).toInt(), (c.primary.green * 255).toInt(), (c.primary.blue * 255).toInt()))
+            val from = if (mono) brand.primary else c.primary
+            Seed.hue(android.graphics.Color.argb(255, (from.red * 255).toInt(), (from.green * 255).toInt(), (from.blue * 255).toInt()))
         }
-        SeedSheet(start, dark, onPick = { hue -> onChange(settings.copy(wallpaperColors = false, seedColor = Seed.fromHue(hue))) }, onDismiss = { picking = false })
+        SeedSheet(start, dark, initialMono = mono, onPick = { hue, on ->
+            val seed = if (on) settings.seedColor else Seed.fromHue(hue)
+            onChange(settings.copy(wallpaperColors = false, seedColor = seed, monochrome = on))
+        }, onDismiss = { picking = false })
     }
 }
 
@@ -157,21 +164,26 @@ private fun Swatch(colors: Triple<Color, Color, Color>?, selected: Boolean, labe
 private val HUES: List<Color> = (0..12).map { Color(Hct.toArgb(it * 30.0, 48.0, 62.0)) }
 
 @Composable
-private fun SeedSheet(start: Double, dark: Boolean, onPick: (Double) -> Unit, onDismiss: () -> Unit) {
+private fun SeedSheet(start: Double, dark: Boolean, initialMono: Boolean, onPick: (Double, Boolean) -> Unit, onDismiss: () -> Unit) {
     val slider = remember { SliderState(start.toFloat().coerceIn(0f, 359f), 0, 0f..359f) }
     val hue = slider.value
+    var mono by remember { mutableStateOf(initialMono) }
     var close by remember { mutableLongStateOf(0L) }
-    val preview = remember(hue.toInt(), dark) { Seed.swatch(Seed.fromHue(hue.toDouble()), dark) }
+    val colorPreview = remember(hue.toInt(), dark) { Seed.swatch(Seed.fromHue(hue.toDouble()), dark) }
+    val monoPreview = remember(dark) { Seed.monoSwatch(dark) }
+    val colorLabel = stringResource(R.string.seed_color)
+    val monoLabel = stringResource(R.string.seed_mono)
     val hueLabel = stringResource(R.string.seed_hue)
     AppSheet(
         title = stringResource(R.string.seed_custom),
         onDismiss = onDismiss,
         dismissRequestId = close,
+        animateHeight = true,
         footer = {
             PillButton(
                 stringResource(R.string.seed_done),
                 {
-                    onPick(hue.toDouble())
+                    onPick(hue.toDouble(), mono)
                     close++
                 },
                 Modifier.sheetFooter(),
@@ -180,15 +192,24 @@ private fun SeedSheet(start: Double, dark: Boolean, onPick: (Double) -> Unit, on
         }
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(112.dp).clip(CircleShape).drawBehind { drawSwatch(preview) })
-            Spacer(Modifier.height(24.dp))
-            Slider(
-                state = slider,
-                onValueChange = { slider.value = it },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hueLabel },
-                colors = SliderDefaults.colors(thumbColor = preview.first),
-                track = { HueTrack() }
+            Box(Modifier.size(112.dp).clip(CircleShape).drawBehind { drawSwatch(if (mono) monoPreview else colorPreview) })
+            Spacer(Modifier.height(20.dp))
+            Choice(
+                options = listOf(false, true),
+                selected = mono,
+                label = { if (it) monoLabel else colorLabel },
+                onSelect = { mono = it }
             )
+            if (!mono) {
+                Spacer(Modifier.height(24.dp))
+                Slider(
+                    state = slider,
+                    onValueChange = { slider.value = it },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = hueLabel },
+                    colors = SliderDefaults.colors(thumbColor = colorPreview.first),
+                    track = { HueTrack() }
+                )
+            }
             Spacer(Modifier.height(16.dp))
         }
     }

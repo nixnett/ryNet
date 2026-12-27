@@ -47,6 +47,7 @@ internal fun RynetService.builder(channel: String): Notification.Builder = (
 
 internal fun RynetService.accent(s: Settings): Int? = when {
     s.wallpaperColors && Build.VERSION.SDK_INT >= 31 -> null
+    s.monochrome -> Seed.monoAccent()
     s.seedColor != 0 -> Seed.accent(s.seedColor)
     else -> BRAND_ACCENT
 }

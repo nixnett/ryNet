@@ -190,6 +190,7 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.System,
     val wallpaperColors: Boolean = true,
     val seedColor: Int = 0,
+    val monochrome: Boolean = false,
     val debugLog: Boolean = false,
     val sendLogs: Boolean = false,
     val uiDebug: Boolean = false,
@@ -307,6 +308,7 @@ data class Settings(
         .put("theme", theme.key)
         .put("wallpaperColors", wallpaperColors)
         .put("seedColor", seedHex(seedColor))
+        .put("monochrome", monochrome)
         .put("debugLog", debugLog)
         .put("sendLogs", sendLogs)
         .put("uiDebug", uiDebug)
@@ -495,6 +497,7 @@ data class Settings(
                 theme = ThemeMode.of(o.optString("theme")) ?: ThemeMode.System,
                 wallpaperColors = o.optBoolean("wallpaperColors", true),
                 seedColor = seedOf(o.optString("seedColor")),
+                monochrome = o.optBoolean("monochrome", false),
                 debugLog = o.optBoolean("debugLog", false),
                 sendLogs = o.optBoolean("sendLogs", false),
                 uiDebug = o.optBoolean("uiDebug", false),

@@ -34,14 +34,26 @@ object Seed {
 
     fun accent(argb: Int): Int = Hct.toArgb(hue(argb), 36.0, 40.0)
 
-    fun scheme(argb: Int, dark: Boolean, contrast: Int = 0): ColorScheme {
-        val h = hue(argb)
+    fun scheme(argb: Int, dark: Boolean, contrast: Int = 0): ColorScheme = build(hue(argb), dark, contrast, mono = false)
+
+    fun monoScheme(dark: Boolean, contrast: Int = 0): ColorScheme = build(0.0, dark, contrast, mono = true)
+
+    fun monoSwatch(dark: Boolean): Triple<Color, Color, Color> = Triple(
+        Color(Hct.toArgb(0.0, 0.0, if (dark) 80.0 else 40.0)),
+        Color(Hct.toArgb(0.0, 0.0, if (dark) 30.0 else 90.0)),
+        Color(Hct.toArgb(0.0, 0.0, if (dark) 30.0 else 90.0))
+    )
+
+    fun monoAccent(): Int = Hct.toArgb(0.0, 0.0, 40.0)
+
+    private fun build(h: Double, dark: Boolean, contrast: Int, mono: Boolean): ColorScheme {
+        fun chroma(v: Double) = if (mono) 0.0 else v
         val k = contrast.coerceIn(0, 2) + if (dark) 3 else 0
-        val p = Palette(h, 36.0)
-        val s = Palette(h, 16.0)
-        val t = Palette(h + 60.0, 24.0)
-        val n = Palette(h, 6.0)
-        val nv = Palette(h, 8.0)
+        val p = Palette(h, chroma(36.0))
+        val s = Palette(h, chroma(16.0))
+        val t = Palette(h + 60.0, chroma(24.0))
+        val n = Palette(h, chroma(6.0))
+        val nv = Palette(h, chroma(8.0))
         val brand = staticScheme(dark, contrast)
         fun T.of(pal: Palette) = pal.tone(tones[k])
         val surface = n.tone(if (dark) 6.0 else 98.0)

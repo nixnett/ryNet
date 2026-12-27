@@ -48,11 +48,12 @@ val ColorScheme.onWarningContainer: Color
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun RynetTheme(dynamic: Boolean = true, dark: Boolean = isSystemInDarkTheme(), amoled: Boolean = false, seed: Int = 0, animate: Boolean = true, content: @Composable () -> Unit) {
+fun RynetTheme(dynamic: Boolean = true, dark: Boolean = isSystemInDarkTheme(), amoled: Boolean = false, seed: Int = 0, monochrome: Boolean = false, animate: Boolean = true, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val target = remember(dynamic, seed, dark, amoled) {
+    val target = remember(dynamic, seed, dark, amoled, monochrome) {
         val base = when {
             dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+            monochrome -> Seed.monoScheme(dark, contrastLevel(contrast(ctx)))
             seed != 0 -> Seed.scheme(seed, dark, contrastLevel(contrast(ctx)))
             else -> staticScheme(dark, contrastLevel(contrast(ctx)))
         }
