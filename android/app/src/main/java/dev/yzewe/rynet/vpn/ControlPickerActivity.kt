@@ -2,8 +2,8 @@
 
 package dev.yzewe.rynet.vpn
 
-import android.graphics.ColorDrawable
 import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
